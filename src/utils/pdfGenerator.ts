@@ -2,13 +2,13 @@ import { jsPDF } from 'jspdf';
 import { ImageFileItem, ImageToPdfConfig, TextToPdfConfig, ImagesPerPage } from '../types';
 
 // Page dimensions in mm [width, height] in portrait
-const PAGE_DIMENSIONS: Record<string, [number, number]> = {
+export const PAGE_DIMENSIONS: Record<string, [number, number]> = {
   a4: [210, 297],
   letter: [215.9, 279.4],
   legal: [215.9, 355.6],
 };
 
-const MARGIN_SIZES: Record<string, number> = {
+export const MARGIN_SIZES: Record<string, number> = {
   none: 0,
   small: 10,
   large: 20,
@@ -152,14 +152,14 @@ export async function generateImagesPdf(
   return { blob, url, filename };
 }
 
-interface Slot {
+export interface Slot {
   x: number;
   y: number;
   width: number;
   height: number;
 }
 
-function calculateSlots(
+export function calculateSlots(
   imgCount: number,
   perPageTarget: ImagesPerPage,
   pageWidth: number,

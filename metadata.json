@@ -1,6 +1,6 @@
 {
   "name": "Ferramentas PDF & Imagem",
-  "description": "Ferramentas inteligentes e práticas para transformar texto em PDF, converter imagens em PDF, extrair texto de imagens (OCR) e converter PDF em imagens JPG de alta definição (300 DPI).",
+  "description": "Ferramentas inteligentes e práticas para transformar texto em PDF, converter imagens em PDF com prévia em tempo real das folhas, extrair texto de imagens (OCR) e converter PDF em imagens JPG de alta definição (300 DPI).",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

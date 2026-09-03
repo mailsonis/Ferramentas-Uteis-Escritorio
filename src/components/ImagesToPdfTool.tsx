@@ -7,6 +7,8 @@ import {
 import confetti from 'canvas-confetti';
 import { ImageFileItem, ImageToPdfConfig, ImagesPerPage, MarginType, PageOrientation, PageSize } from '../types';
 import { generateImagesPdf, downloadBlob } from '../utils/pdfGenerator';
+import { ImageSheetPreview } from './ImageSheetPreview';
+import { ImageToPdfModalPreview } from './ImageToPdfModalPreview';
 
 export const ImagesToPdfTool: React.FC = () => {
   const [images, setImages] = useState<ImageFileItem[]>([]);
@@ -14,6 +16,8 @@ export const ImagesToPdfTool: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [generatedPdf, setGeneratedPdf] = useState<{ url: string; blob: Blob; filename: string } | null>(null);
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'organize' | 'preview'>('organize');
+  const [isModalPreviewOpen, setIsModalPreviewOpen] = useState<boolean>(false);
   
   // PDF Configuration matching Image 3 + User requirements
   const [config, setConfig] = useState<ImageToPdfConfig>({
@@ -263,108 +267,166 @@ export const ImagesToPdfTool: React.FC = () => {
 
       {/* Main Grid + Sidebar Layout matching Image 3 */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Side: Images Grid Canvas */}
-        <div 
-          onDragOver={onDragOver}
-          onDragLeave={onDragLeave}
-          onDrop={onDrop}
-          className="lg:col-span-8 bg-gray-50/80 rounded-2xl border border-gray-200 p-4 sm:p-6 min-h-[460px]"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-              Ordem das Imagens ({images.length})
-            </span>
-            <span className="text-xs text-gray-400">
-              Use as setas para reordenar ou o botão girar
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-            {images.map((img, idx) => (
-              <div
-                key={img.id}
-                id={`thumb-image-${img.id}`}
-                className="bg-white rounded-xl border border-gray-200 p-3 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between relative group"
+        {/* Left Side: Images Grid or Live Sheet Preview */}
+        <div className="lg:col-span-8 flex flex-col gap-4">
+          {/* View Mode Switcher: Organizar Fotos vs Prévia das Folhas */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2 rounded-2xl border border-gray-200 shadow-2xs">
+            <div className="flex items-center bg-gray-100 p-1 rounded-xl">
+              <button
+                id="tab-organize-images"
+                type="button"
+                onClick={() => setActiveWorkspaceTab('organize')}
+                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+                  activeWorkspaceTab === 'organize'
+                    ? 'bg-white text-gray-900 shadow-xs font-bold'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
               >
-                {/* Number Badge */}
-                <div className="absolute top-2 left-2 z-10 w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center shadow-xs">
-                  {idx + 1}
-                </div>
+                <LayoutGrid className="w-4 h-4" />
+                <span>Organizar Fotos ({images.length})</span>
+              </button>
 
-                {/* Remove button */}
-                <button
-                  title="Remover imagem"
-                  onClick={() => handleRemoveImage(img.id)}
-                  className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full bg-black/60 hover:bg-red-600 text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-
-                {/* Thumbnail Image */}
-                <div className="w-full h-44 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center p-1.5 mb-2 relative">
-                  <img
-                    src={img.dataUrl}
-                    alt={img.name}
-                    style={{ transform: `rotate(${img.rotation}deg)` }}
-                    className="max-h-full max-w-full object-contain transition-transform duration-200"
-                  />
-                </div>
-
-                {/* File info */}
-                <div className="px-1 mb-2">
-                  <p className="text-xs font-semibold text-gray-800 truncate" title={img.name}>
-                    {img.name}
-                  </p>
-                  <p className="text-[11px] text-gray-400">
-                    {(img.size / 1024).toFixed(0)} KB • {img.width}x{img.height}px
-                  </p>
-                </div>
-
-                {/* Actions Toolbar: Rotate, Move left, Move right */}
-                <div className="flex items-center justify-between border-t border-gray-100 pt-2 text-gray-600">
-                  <button
-                    title="Girar 90°"
-                    onClick={() => handleRotateImage(img.id)}
-                    className="p-1.5 hover:bg-gray-100 rounded-md text-xs flex items-center gap-1 text-gray-700 font-medium transition-colors cursor-pointer"
-                  >
-                    <RotateCw className="w-3.5 h-3.5" />
-                    <span>Girar</span>
-                  </button>
-
-                  <div className="flex items-center gap-0.5">
-                    <button
-                      title="Mover para a esquerda/anterior"
-                      disabled={idx === 0}
-                      onClick={() => handleMoveImage(idx, 'left')}
-                      className="p-1.5 hover:bg-gray-100 rounded-md disabled:opacity-30 transition-colors cursor-pointer"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      title="Mover para a direita/próxima"
-                      disabled={idx === images.length - 1}
-                      onClick={() => handleMoveImage(idx, 'right')}
-                      className="p-1.5 hover:bg-gray-100 rounded-md disabled:opacity-30 transition-colors cursor-pointer"
-                    >
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-
-            {/* "+ Add card" slot */}
-            <div
-              onClick={() => addMoreInputRef.current?.click()}
-              className="border-2 border-dashed border-gray-300 hover:border-red-400 hover:bg-red-50/40 rounded-xl min-h-[220px] flex flex-col items-center justify-center text-gray-400 hover:text-red-600 cursor-pointer transition-all duration-150 p-4"
-            >
-              <div className="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-2 shadow-xs">
-                <Plus className="w-5 h-5" />
-              </div>
-              <span className="text-xs font-bold text-gray-700">Adicionar mais fotos</span>
-              <span className="text-[11px] text-gray-400 text-center mt-0.5">Arraste ou clique aqui</span>
+              <button
+                id="tab-preview-sheets"
+                type="button"
+                onClick={() => setActiveWorkspaceTab('preview')}
+                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+                  activeWorkspaceTab === 'preview'
+                    ? 'bg-white text-red-700 shadow-xs font-bold'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <Eye className="w-4 h-4 text-red-600" />
+                <span>Prévia das Folhas ({totalPages})</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 hidden sm:inline">
+                  Ao Vivo
+                </span>
+              </button>
             </div>
+
+            {/* Quick action: Open Fullscreen Modal */}
+            <button
+              type="button"
+              onClick={() => setIsModalPreviewOpen(true)}
+              className="px-3 py-1.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5 text-red-600" />
+              <span>Ver em Tela Cheia</span>
+            </button>
           </div>
+
+          {activeWorkspaceTab === 'preview' ? (
+            /* Live Sheet Preview */
+            <ImageSheetPreview
+              images={images}
+              config={config}
+              onOpenFullscreen={() => setIsModalPreviewOpen(true)}
+            />
+          ) : (
+            /* Images Grid Canvas */
+            <div 
+              onDragOver={onDragOver}
+              onDragLeave={onDragLeave}
+              onDrop={onDrop}
+              className="bg-gray-50/80 rounded-2xl border border-gray-200 p-4 sm:p-6 min-h-[460px]"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                  Ordem das Imagens ({images.length})
+                </span>
+                <span className="text-xs text-gray-400">
+                  Use as setas para reordenar ou o botão girar
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                {images.map((img, idx) => (
+                  <div
+                    key={img.id}
+                    id={`thumb-image-${img.id}`}
+                    className="bg-white rounded-xl border border-gray-200 p-3 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between relative group"
+                  >
+                    {/* Number Badge */}
+                    <div className="absolute top-2 left-2 z-10 w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center shadow-xs">
+                      {idx + 1}
+                    </div>
+
+                    {/* Remove button */}
+                    <button
+                      title="Remover imagem"
+                      onClick={() => handleRemoveImage(img.id)}
+                      className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full bg-black/60 hover:bg-red-600 text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+
+                    {/* Thumbnail Image */}
+                    <div className="w-full h-44 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center p-1.5 mb-2 relative">
+                      <img
+                        src={img.dataUrl}
+                        alt={img.name}
+                        style={{ transform: `rotate(${img.rotation}deg)` }}
+                        className="max-h-full max-w-full object-contain transition-transform duration-200"
+                      />
+                    </div>
+
+                    {/* File info */}
+                    <div className="px-1 mb-2">
+                      <p className="text-xs font-semibold text-gray-800 truncate" title={img.name}>
+                        {img.name}
+                      </p>
+                      <p className="text-[11px] text-gray-400">
+                        {(img.size / 1024).toFixed(0)} KB • {img.width}x{img.height}px
+                      </p>
+                    </div>
+
+                    {/* Actions Toolbar: Rotate, Move left, Move right */}
+                    <div className="flex items-center justify-between border-t border-gray-100 pt-2 text-gray-600">
+                      <button
+                        title="Girar 90°"
+                        onClick={() => handleRotateImage(img.id)}
+                        className="p-1.5 hover:bg-gray-100 rounded-md text-xs flex items-center gap-1 text-gray-700 font-medium transition-colors cursor-pointer"
+                      >
+                        <RotateCw className="w-3.5 h-3.5" />
+                        <span>Girar</span>
+                      </button>
+
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          title="Mover para a esquerda/anterior"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveImage(idx, 'left')}
+                          className="p-1.5 hover:bg-gray-100 rounded-md disabled:opacity-30 transition-colors cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          title="Mover para a direita/próxima"
+                          disabled={idx === images.length - 1}
+                          onClick={() => handleMoveImage(idx, 'right')}
+                          className="p-1.5 hover:bg-gray-100 rounded-md disabled:opacity-30 transition-colors cursor-pointer"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                {/* "+ Add card" slot */}
+                <div
+                  onClick={() => addMoreInputRef.current?.click()}
+                  className="border-2 border-dashed border-gray-300 hover:border-red-400 hover:bg-red-50/40 rounded-xl min-h-[220px] flex flex-col items-center justify-center text-gray-400 hover:text-red-600 cursor-pointer transition-all duration-150 p-4"
+                >
+                  <div className="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-2 shadow-xs">
+                    <Plus className="w-5 h-5" />
+                  </div>
+                  <span className="text-xs font-bold text-gray-700">Adicionar mais fotos</span>
+                  <span className="text-[11px] text-gray-400 text-center mt-0.5">Arraste ou clique aqui</span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right Sidebar: "Opções de imagem para PDF" exactly matching Image 3 */}
@@ -523,6 +585,21 @@ export const ImagesToPdfTool: React.FC = () => {
             </p>
           </div>
 
+          {/* Preview Button */}
+          <button
+            id="btn-preview-doc-sidebar"
+            type="button"
+            onClick={() => {
+              setActiveWorkspaceTab('preview');
+              setIsModalPreviewOpen(true);
+            }}
+            disabled={images.length === 0}
+            className="w-full mb-3 py-3 px-4 rounded-xl border border-gray-300 hover:border-red-500 hover:bg-red-50/60 text-gray-800 hover:text-red-700 font-bold text-sm transition-all duration-150 cursor-pointer flex items-center justify-center gap-2 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Eye className="w-4 h-4 text-red-600" />
+            <span>Pré-visualizar Documento</span>
+          </button>
+
           {/* Big Red Convert Action Button matching Image 3 */}
           <button
             id="btn-convert-images-to-pdf"
@@ -563,6 +640,16 @@ export const ImagesToPdfTool: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Fullscreen High-Definition Modal Preview */}
+      <ImageToPdfModalPreview
+        isOpen={isModalPreviewOpen}
+        onClose={() => setIsModalPreviewOpen(false)}
+        images={images}
+        config={config}
+        onConvertAndDownload={handleConvert}
+        isProcessing={isProcessing}
+      />
     </div>
   );
 };
