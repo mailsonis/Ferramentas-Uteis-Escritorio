@@ -49,26 +49,52 @@ async function startServer() {
       const promptText = instruction || 
         "Você é um especialista em OCR e transcrição de documentos. Extraia com precisão máxima TODO o texto visível na imagem. Preserve quebras de linha lógicas, listas, títulos e pontuação. Retorne apenas o texto transcrito, sem preâmbulos, comentários explicativos ou formatação Markdown desnecessária.";
 
-      const modelName = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+      const candidateModels = [
+        process.env.GEMINI_MODEL,
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-flash-latest",
+      ].filter(Boolean) as string[];
 
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                data: cleanBase64,
-                mimeType: mimeType || "image/jpeg",
-              },
-            },
-            {
-              text: promptText,
-            },
-          ],
-        },
-      });
+      let lastError: any = null;
+      let text = "";
 
-      const text = response.text || "";
+      for (const model of candidateModels) {
+        try {
+          const response = await ai.models.generateContent({
+            model,
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    data: cleanBase64,
+                    mimeType: mimeType || "image/jpeg",
+                  },
+                },
+                {
+                  text: promptText,
+                },
+              ],
+            },
+          });
+          text = response.text || "";
+          lastError = null;
+          break;
+        } catch (err: any) {
+          lastError = err;
+          console.warn(`Tentativa com modelo ${model} falhou:`, err?.message || err);
+          const errMsg = String(err?.message || "");
+          if (errMsg.includes("404") || errMsg.includes("NOT_FOUND") || errMsg.includes("not available") || errMsg.includes("is no longer available")) {
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      if (lastError && !text) {
+        throw lastError;
+      }
+
       res.json({ success: true, text });
     } catch (error: any) {
       console.error("Erro ao realizar OCR:", error);
