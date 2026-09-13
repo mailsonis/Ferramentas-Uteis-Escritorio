@@ -69,24 +69,126 @@ export const OcrImageTool: React.FC<OcrImageToolProps> = ({ onSendToEditor }) =>
     }
   };
 
+  const optimizeImageForOcr = async (dataUrl: string): Promise<{ base64: string; mime: string }> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 2048;
+        let width = img.width;
+        let height = img.height;
+
+        // If already within reasonable dimensions and payload size < 2MB, don't recompress
+        if (width <= maxDim && height <= maxDim && dataUrl.length < 2.5 * 1024 * 1024) {
+          resolve({ base64: dataUrl, mime: dataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg' });
+          return;
+        }
+
+        if (width > height && width > maxDim) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else if (height > maxDim) {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve({ base64: dataUrl, mime: 'image/jpeg' });
+          return;
+        }
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const optimized = canvas.toDataURL('image/jpeg', 0.88);
+        resolve({ base64: optimized, mime: 'image/jpeg' });
+      };
+
+      img.onerror = () => {
+        resolve({ base64: dataUrl, mime: 'image/jpeg' });
+      };
+
+      img.src = dataUrl;
+    });
+  };
+
   const performOcr = async (base64Data: string, mime: string) => {
     setIsLoading(true);
     setErrorMsg(null);
     setPdfDownloaded(false);
 
     try {
+      // Optimize image size client-side to prevent Vercel 4.5MB payload limit issues
+      const { base64: payloadBase64, mime: payloadMime } = await optimizeImageForOcr(base64Data);
+
       const res = await fetch('/api/ocr', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          imageBase64: base64Data,
-          mimeType: mime,
+          imageBase64: payloadBase64,
+          mimeType: payloadMime,
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        throw new Error(data.error || 'Falha ao processar OCR da imagem.');
+      const contentType = res.headers.get('content-type') || '';
+      let data: any = null;
+
+      if (contentType.includes('application/json')) {
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+      }
+
+      if (!res.ok) {
+        if (data?.error) {
+          throw new Error(data.error);
+        }
+
+        const rawText = !data ? await res.text().catch(() => '') : '';
+
+        if (
+          res.status === 404 ||
+          rawText.toLowerCase().includes('not found') ||
+          rawText.toLowerCase().includes('the page could not be found') ||
+          rawText.startsWith('The page c')
+        ) {
+          throw new Error(
+            'A rota /api/ocr não foi encontrada no servidor (404). Certifique-se de que a pasta /api e o arquivo vercel.json foram incluídos no deploy da Vercel.'
+          );
+        }
+
+        if (res.status === 413 || rawText.includes('FUNCTION_PAYLOAD_TOO_LARGE')) {
+          throw new Error(
+            'A imagem enviada excedeu o limite de requisição da Vercel (4.5 MB). Tente com uma imagem com menor resolução.'
+          );
+        }
+
+        if (res.status === 500 && (rawText.includes('GEMINI_API_KEY') || data?.error?.includes('GEMINI_API_KEY'))) {
+          throw new Error(
+            'A variável GEMINI_API_KEY não foi configurada na Vercel. Adicione sua chave em: Vercel > Project Settings > Environment Variables.'
+          );
+        }
+
+        throw new Error(
+          data?.error ||
+            (rawText.length > 0 && rawText.length < 200
+              ? rawText
+              : `Erro no servidor (${res.status} ${res.statusText}).`)
+        );
+      }
+
+      if (!data) {
+        data = await res.json();
+      }
+
+      if (data.error) {
+        throw new Error(data.error);
       }
 
       setExtractedText(data.text || '');

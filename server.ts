@@ -49,8 +49,10 @@ async function startServer() {
       const promptText = instruction || 
         "Você é um especialista em OCR e transcrição de documentos. Extraia com precisão máxima TODO o texto visível na imagem. Preserve quebras de linha lógicas, listas, títulos e pontuação. Retorne apenas o texto transcrito, sem preâmbulos, comentários explicativos ou formatação Markdown desnecessária.";
 
+      const modelName = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+
       const response = await ai.models.generateContent({
-        model: "gemini-3.7-flash",
+        model: modelName,
         contents: {
           parts: [
             {
