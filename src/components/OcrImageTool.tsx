@@ -17,6 +17,7 @@ export const OcrImageTool: React.FC<OcrImageToolProps> = ({ onSendToEditor }) =>
   const [imageName, setImageName] = useState<string>('');
   const [extractedText, setExtractedText] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [loadingMessage, setLoadingMessage] = useState<string>('Lendo imagem e transcrevendo texto...');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
   const [pdfDownloaded, setPdfDownloaded] = useState<boolean>(false);
@@ -116,8 +117,36 @@ export const OcrImageTool: React.FC<OcrImageToolProps> = ({ onSendToEditor }) =>
     });
   };
 
+  const formatFriendlyOcrError = (rawMessage: string, status?: number): string => {
+    const lower = rawMessage.toLowerCase();
+    if (
+      status === 503 ||
+      lower.includes('503') ||
+      lower.includes('high demand') ||
+      lower.includes('unavailable') ||
+      lower.includes('overloaded')
+    ) {
+      return 'Os servidores de IA estão com alta demanda no momento. Aguarde alguns segundos e clique em "Tentar Novamente".';
+    }
+    if (status === 429 || lower.includes('429') || lower.includes('resource_exhausted')) {
+      return 'Limite temporário de requisições atingido. Aguarde alguns instantes e tente novamente.';
+    }
+    if (rawMessage.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(rawMessage);
+        if (parsed?.error?.message) {
+          return parsed.error.message;
+        }
+      } catch {
+        // Fallback to raw message
+      }
+    }
+    return rawMessage;
+  };
+
   const performOcr = async (base64Data: string, mime: string) => {
     setIsLoading(true);
+    setLoadingMessage('Lendo imagem e transcrevendo texto...');
     setErrorMsg(null);
     setPdfDownloaded(false);
 
@@ -125,29 +154,33 @@ export const OcrImageTool: React.FC<OcrImageToolProps> = ({ onSendToEditor }) =>
       // Optimize image size client-side to prevent Vercel 4.5MB payload limit issues
       const { base64: payloadBase64, mime: payloadMime } = await optimizeImageForOcr(base64Data);
 
-      const res = await fetch('/api/ocr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: payloadBase64,
-          mimeType: payloadMime,
-        }),
-      });
+      const maxClientAttempts = 2;
+      let finalData: any = null;
 
-      const contentType = res.headers.get('content-type') || '';
-      let data: any = null;
+      for (let attempt = 1; attempt <= maxClientAttempts; attempt++) {
+        const res = await fetch('/api/ocr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: payloadBase64,
+            mimeType: payloadMime,
+          }),
+        });
 
-      if (contentType.includes('application/json')) {
-        try {
-          data = await res.json();
-        } catch {
-          data = null;
+        const contentType = res.headers.get('content-type') || '';
+        let data: any = null;
+
+        if (contentType.includes('application/json')) {
+          try {
+            data = await res.json();
+          } catch {
+            data = null;
+          }
         }
-      }
 
-      if (!res.ok) {
-        if (data?.error) {
-          throw new Error(data.error);
+        if (res.ok && data && !data.error) {
+          finalData = data;
+          break;
         }
 
         const rawText = !data ? await res.text().catch(() => '') : '';
@@ -175,23 +208,29 @@ export const OcrImageTool: React.FC<OcrImageToolProps> = ({ onSendToEditor }) =>
           );
         }
 
-        throw new Error(
+        const isRetryable =
+          res.status === 503 ||
+          res.status === 429 ||
+          res.status === 502 ||
+          res.status === 504 ||
+          Boolean(data?.retryable);
+
+        if (isRetryable && attempt < maxClientAttempts) {
+          setLoadingMessage('Servidor com alta demanda, tentando novamente automaticamente...');
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          continue;
+        }
+
+        const errorText =
           data?.error ||
-            (rawText.length > 0 && rawText.length < 200
-              ? rawText
-              : `Erro no servidor (${res.status} ${res.statusText}).`)
-        );
+          (rawText.length > 0 && rawText.length < 250
+            ? rawText
+            : `Erro no servidor (${res.status} ${res.statusText}).`);
+
+        throw new Error(formatFriendlyOcrError(errorText, res.status));
       }
 
-      if (!data) {
-        data = await res.json();
-      }
-
-      if (data.error) {
-        throw new Error(data.error);
-      }
-
-      setExtractedText(data.text || '');
+      setExtractedText(finalData?.text || '');
       confetti({
         particleCount: 40,
         spread: 50,
@@ -199,9 +238,14 @@ export const OcrImageTool: React.FC<OcrImageToolProps> = ({ onSendToEditor }) =>
       });
     } catch (err: any) {
       console.error('OCR Error:', err);
-      setErrorMsg(err.message || 'Não foi possível extrair o texto. Verifique se a imagem está nítida.');
+      setErrorMsg(
+        formatFriendlyOcrError(
+          err.message || 'Não foi possível extrair o texto. Verifique se a imagem está nítida.'
+        )
+      );
     } finally {
       setIsLoading(false);
+      setLoadingMessage('Lendo imagem e transcrevendo texto...');
     }
   };
 
@@ -395,12 +439,22 @@ export const OcrImageTool: React.FC<OcrImageToolProps> = ({ onSendToEditor }) =>
 
           {/* Error Message */}
           {errorMsg && (
-            <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700 flex items-start gap-2.5">
-              <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold">Erro ao extrair texto:</p>
-                <p className="text-xs mt-0.5">{errorMsg}</p>
+            <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Erro ao extrair texto:</p>
+                  <p className="text-xs mt-0.5">{errorMsg}</p>
+                </div>
               </div>
+              <button
+                onClick={() => performOcr(imageSrc, imageMime)}
+                disabled={isLoading}
+                className="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shrink-0 flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Tentar Novamente</span>
+              </button>
             </div>
           )}
 
@@ -408,7 +462,7 @@ export const OcrImageTool: React.FC<OcrImageToolProps> = ({ onSendToEditor }) =>
           {isLoading && (
             <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center shadow-xs">
               <div className="w-12 h-12 rounded-full border-3 border-amber-600 border-t-transparent animate-spin mx-auto mb-4" />
-              <h3 className="text-base font-bold text-gray-900 mb-1">Lendo imagem e transcrevendo texto...</h3>
+              <h3 className="text-base font-bold text-gray-900 mb-1">{loadingMessage}</h3>
               <p className="text-xs text-gray-500 max-w-sm mx-auto">
                 A IA está identificando caracteres, parágrafos e formatações com precisão máxima.
               </p>
